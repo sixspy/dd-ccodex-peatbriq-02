@@ -13,6 +13,7 @@ from backend import (
     calorimeter_stub,
     cut_flow,
     dry_flow,
+    heat_submit_flow,
     identity,
     moisture_stub,
     mutex,
@@ -20,6 +21,7 @@ from backend import (
     policy,
     press_batch_flow,
     ship_flow,
+    ship_stamp_flow,
     stack_flow,
     store,
 )
@@ -124,6 +126,8 @@ def api_dashboard(authorization: str | None = Header(default=None)):
         "calorific": calorific_flow.calorific_board(conn),
         "stack": stack_flow.stack_board(conn),
         "ship": ship_flow.ship_board(conn),
+        "heat": heat_submit_flow.heat_board(conn),
+        "stamps": ship_stamp_flow.stamp_board(conn),
         "calorimeter": calorimeter_stub.get_state(conn),
         "moisture_meter": moisture_stub.get_state(conn),
     }
@@ -526,6 +530,104 @@ def api_dispatch(body: DispatchBody, authorization: str | None = Header(default=
             cert_id=body.cert_id,
             tons_out=body.tons_out,
             berth=body.berth,
+            actor=user["login_name"],
+        )
+    except Exception as e:
+        raise map_err(e) from e
+
+
+# ---------- heat submission & ship qualified stamp (pb_f02 · peatbriq-02) ----------
+class HeatSubmissionBody(BaseModel):
+    submission_code: str
+    shift_id: int
+    bag_code: str = ""
+    note: str = ""
+
+
+class HeatReceiptBody(BaseModel):
+    receipt_code: str
+    submission_id: int | None = None
+    submission_code: str | None = None
+    lab_name: str = ""
+
+
+class ShipStampBody(BaseModel):
+    stamp_code: str
+    shift_id: int
+    receipt_code: str | None = None
+
+
+@app.get("/api/heat/board")
+def api_heat_board(authorization: str | None = Header(default=None)):
+    actor_from(authorization)
+    return heat_submit_flow.heat_board(db())
+
+
+@app.get("/api/heat/ledger")
+def api_heat_ledger(authorization: str | None = Header(default=None)):
+    actor_from(authorization)
+    return heat_submit_flow.ledger_board(db())
+
+
+@app.get("/api/heat/submissions")
+def api_heat_submissions(authorization: str | None = Header(default=None)):
+    actor_from(authorization)
+    return heat_submit_flow.list_submissions(db())
+
+
+@app.post("/api/heat/submissions")
+def api_create_heat_submission(body: HeatSubmissionBody, authorization: str | None = Header(default=None)):
+    user = actor_from(authorization, write=True)
+    try:
+        return heat_submit_flow.register_submission(
+            db(),
+            submission_code=body.submission_code,
+            shift_id=body.shift_id,
+            bag_code=body.bag_code,
+            note=body.note,
+            actor=user["login_name"],
+        )
+    except Exception as e:
+        raise map_err(e) from e
+
+
+@app.get("/api/heat/receipts")
+def api_heat_receipts(authorization: str | None = Header(default=None)):
+    actor_from(authorization)
+    return heat_submit_flow.list_receipts(db())
+
+
+@app.post("/api/heat/receipts")
+def api_create_heat_receipt(body: HeatReceiptBody, authorization: str | None = Header(default=None)):
+    user = actor_from(authorization, write=True)
+    try:
+        return heat_submit_flow.register_receipt(
+            db(),
+            receipt_code=body.receipt_code,
+            submission_id=body.submission_id,
+            submission_code=body.submission_code,
+            lab_name=body.lab_name,
+            actor=user["login_name"],
+        )
+    except Exception as e:
+        raise map_err(e) from e
+
+
+@app.get("/api/ship/stamps")
+def api_ship_stamps(authorization: str | None = Header(default=None)):
+    actor_from(authorization)
+    return ship_stamp_flow.list_stamps(db())
+
+
+@app.post("/api/ship/stamps")
+def api_create_ship_stamp(body: ShipStampBody, authorization: str | None = Header(default=None)):
+    user = actor_from(authorization, write=True)
+    try:
+        return ship_stamp_flow.stamp_heat_qualified(
+            db(),
+            stamp_code=body.stamp_code,
+            shift_id=body.shift_id,
+            receipt_code=body.receipt_code,
             actor=user["login_name"],
         )
     except Exception as e:

@@ -30,6 +30,7 @@ createApp({
       <slot name="tag"></slot>
       <nav v-if="$el.dataset.nav !== 'off'">
         <a v-for="item in [
+          {h:'/heat.html', t:'热值送检'},
           {h:'/index.html', t:'总览'},
           {h:'/cut.html', t:'湿基采掘'},
           {h:'/dry.html', t:'晾晒含水'},

@@ -20,7 +20,9 @@ def resolve_db() -> Path:
 def open_db(path: Path | None = None) -> sqlite3.Connection:
     p = path or resolve_db()
     p.parent.mkdir(parents=True, exist_ok=True)
-    c = sqlite3.connect(str(p), check_same_thread=False)
+    # timeout 放宽到 30s：pb_f02 双会话争用使用各自连接并发抢盖，
+    # 短事务 + busy 等待即可串行化，不必引入 WAL。
+    c = sqlite3.connect(str(p), check_same_thread=False, timeout=30.0)
     c.row_factory = sqlite3.Row
     c.execute("PRAGMA foreign_keys = ON")
     return c
@@ -175,6 +177,48 @@ CREATE TABLE IF NOT EXISTS ship_dispatches (
   berth TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL,
   operator TEXT DEFAULT ''
+);
+
+-- pb_f02（peatbriq-02）热值样送检闸门：
+-- heat_submissions  = 热值样袋送检登记（样袋送出）
+-- heat_receipts     = 送检回执（每只样袋一张，回执到齐才允许盖章）
+-- ship_stamps       = 发运合格章章表（路径一：与回执核验共事务；
+--                     shift_id 唯一 = 同批次正式章只许一行，双会话抢盖的最终硬保证。
+--                     路径二草稿袋方案已永久关闭，故不设草稿/待核表。）
+CREATE TABLE IF NOT EXISTS heat_submissions (
+  id INTEGER PRIMARY KEY,
+  submission_code TEXT NOT NULL UNIQUE,
+  bag_code TEXT NOT NULL DEFAULT '',
+  shift_id INTEGER NOT NULL REFERENCES press_shifts(id),
+  status TEXT NOT NULL DEFAULT '已送检',
+  sent_at TEXT NOT NULL,
+  actor TEXT DEFAULT '',
+  note TEXT DEFAULT '',
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS heat_receipts (
+  id INTEGER PRIMARY KEY,
+  receipt_code TEXT NOT NULL UNIQUE,
+  submission_id INTEGER NOT NULL UNIQUE REFERENCES heat_submissions(id),
+  shift_id INTEGER NOT NULL REFERENCES press_shifts(id),
+  lab_name TEXT NOT NULL DEFAULT '',
+  received_at TEXT NOT NULL,
+  actor TEXT DEFAULT '',
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS ship_stamps (
+  id INTEGER PRIMARY KEY,
+  stamp_code TEXT NOT NULL UNIQUE,
+  shift_id INTEGER NOT NULL UNIQUE REFERENCES press_shifts(id),
+  submission_codes TEXT NOT NULL DEFAULT '',
+  receipt_codes TEXT NOT NULL DEFAULT '',
+  grade TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT '正式',
+  lock_name TEXT NOT NULL DEFAULT '',
+  actor TEXT DEFAULT '',
+  created_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS mutex_holders (

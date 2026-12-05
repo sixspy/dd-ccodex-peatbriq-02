@@ -61,6 +61,18 @@
           <p>含水仪：<span class="badge ${dash.moisture_meter.linked ? "ok" : "warn"}">${dash.moisture_meter.linked ? "已联" : "空桩"}</span></p>
         </div>
       </div>
+      <div class="card heat-gate-card">
+        <h2>热值送检闸门 · 发运合格章（peatbriq-02）</h2>
+        <p class="muted">主链路：热值样未送检、回执未齐套，禁写发运合格章。本切口走路径一（共事务 + 送检合格章锁），草稿袋路径已永久关闭。</p>
+        <div class="grid">
+          <div class="card mini"><div class="stat">${dash.heat?.submission_count ?? 0}</div><span class="muted">送检样袋</span></div>
+          <div class="card mini"><div class="stat">${dash.heat?.receipt_count ?? 0}</div><span class="muted">回执到齐</span></div>
+          <div class="card mini"><div class="stat">${dash.heat?.awaiting_receipt_count ?? 0}</div><span class="muted">待回执样袋</span></div>
+          <div class="card mini"><div class="stat">${dash.heat?.complete_batch_count ?? 0}</div><span class="muted">台账齐套批次</span></div>
+          <div class="card mini"><div class="stat">${dash.heat?.stamped_count ?? 0}</div><span class="muted">已盖合格章</span></div>
+        </div>
+        <p><a class="btn-link" href="/heat.html">进入热值送检页登记样袋/回执并核台账 →</a></p>
+      </div>
       <div class="card handbook"><h2>作业手册</h2><ul>
         ${(meta.handbook || []).map((b) => `<li><strong>${b.title}</strong> — ${b.body}</li>`).join("")}
       </ul></div>`;
@@ -344,8 +356,17 @@
   async function renderCalorific() {
     const shifts = await API.get("/api/shifts");
     const certs = await API.get("/api/certs");
+    const heatBoard = await API.get("/api/heat/board").catch(() => null);
     const open = shifts.filter((s) => s.batched || true);
     main.innerHTML = `
+      <div class="card heat-gate-card">
+        <h2>热值检定 → 送检回执 → 发运合格章</h2>
+        <p class="muted">正式热值证是出证环节；发运合格章另有送检闸门（peatbriq-02 路径一）：
+          样袋须先在<a class="btn-link" href="/heat.html">热值送检页</a>登记送检、回执到齐，
+          发运页才允许盖「送检合格章锁」保护的正式合格章。
+          ${heatBoard ? `当前送检样袋 ${heatBoard.submission_count} · 待回执 ${heatBoard.awaiting_receipt_count} · 台账齐套 ${heatBoard.complete_batch_count} · 已盖合格章 ${heatBoard.stamped_count}` : ""}
+        </p>
+      </div>
       <div class="card">
         <h2>热值采样</h2>
         <form class="inline" id="form-sample">
@@ -470,7 +491,64 @@
     );
     const rows = await API.get("/api/dispatches");
     const berths = await API.get("/api/ref/berths");
+    // pb_f02：发运页的「可盖/章栏」一律以服务端批次台账为准，不做客户端乐观判定
+    const ledger = await API.get("/api/heat/ledger");
+    const stamps = await API.get("/api/ship/stamps");
+    const ledgerRows = ledger.rows || [];
     main.innerHTML = `
+      <div class="card heat-stamp-card">
+        <h2>发运合格章 · 热值送检闸门</h2>
+        <p class="muted">主链路「热值样未送检禁写发运合格章」：未送检 / 回执未齐的批次不会被刷成可盖；
+          盖章经锁面「送检合格章锁」与回执核验共事务落库，落败争用只记痕迹、章表唯一。</p>
+        ${tableFrom(ledgerRows, [
+          { key: "shift_code", label: "批次机次" },
+          {
+            key: "cert_code",
+            label: "正式热值证",
+            fmt: (r) =>
+              r.cert_code
+                ? `${r.cert_code} <span class="badge ${r.grade === "优燃" || r.grade === "合格" ? "ok" : "warn"}">${r.grade || ""}</span>`
+                : "<span class='badge warn'>无证</span>",
+          },
+          { key: "receipts", label: "送检/回执", fmt: (r) => `${r.submission_count} 袋 / ${r.receipt_count} 回执` },
+          {
+            key: "package_complete",
+            label: "台账齐套",
+            fmt: (r) =>
+              r.package_complete
+                ? "<span class='badge ok'>齐套</span>"
+                : "<span class='badge warn'>未齐套</span>",
+          },
+          {
+            key: "stamp",
+            label: "章栏",
+            fmt: (r) =>
+              r.stamp
+                ? `<span class="badge ok">已盖 ${r.stamp.stamp_code}</span>`
+                : "<span class='badge warn'>未盖</span>",
+          },
+          {
+            key: "_stamp_op",
+            label: "盖章操作",
+            fmt: (r) =>
+              r.stampable
+                ? `<button type="button" class="secondary" data-ship-stamp="${r.shift_id}">盖合格章</button>`
+                : r.stamp
+                  ? "<span class='muted'>章已落</span>"
+                  : `<span class="muted" title="${(r.missing || []).join("；")}">禁盖：${(r.missing || ["条件未齐"])[0]}</span>`,
+          },
+        ])}
+        <h3>正式章表（ship_stamps）</h3>
+        ${tableFrom(stamps, [
+          { key: "stamp_code", label: "合格章号" },
+          { key: "shift_code", label: "批次" },
+          { key: "grade", label: "证档" },
+          { key: "receipt_codes", label: "绑定回执" },
+          { key: "lock_name", label: "锁面" },
+          { key: "actor", label: "盖章工号" },
+          { key: "created_at", label: "落章时间", fmt: (r) => (r.created_at || "").replace("T", " ").slice(0, 16) },
+        ])}
+      </div>
       <div class="card">
         <h2>发运扣垛</h2>
         <form class="inline" id="form-ship">
@@ -481,7 +559,7 @@
           <label>泊位<select name="berth">${berths.map((b) => `<option>${b.berth}</option>`).join("")}</select></label>
           <button type="submit">扣垛发运</button>
         </form>
-        <p class="muted">无合格正式热值证禁止扣吨。</p>
+        <p class="muted">无合格正式热值证禁止扣吨；发运合格章状态见上方闸门面板（样袋未回执时章栏拒写）。</p>
       </div>
       <div class="card">
         <h2>发运记录</h2>
@@ -493,6 +571,23 @@
           { key: "grade", label: "证档" },
         ])}
       </div>`;
+
+    main.querySelectorAll("[data-ship-stamp]").forEach((btn) => {
+      btn.onclick = async () => {
+        const shiftId = parseInt(btn.getAttribute("data-ship-stamp"), 10);
+        const stampCode = `ST-SHIP-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+        btn.disabled = true;
+        try {
+          await API.post("/api/ship/stamps", { stamp_code: stampCode, shift_id: shiftId });
+          flash("发运合格章已落库（路径一 · 回执核验共事务）", "ok");
+          renderShip();
+        } catch (e) {
+          btn.disabled = false;
+          flash(e.message, "err");
+        }
+      };
+    });
+
     document.getElementById("form-ship").onsubmit = async (ev) => {
       ev.preventDefault();
       const fd = new FormData(ev.target);
@@ -568,12 +663,183 @@
     };
   }
 
+  async function renderHeat() {
+    const [shifts, submissions, receipts, ledger, board] = await Promise.all([
+      API.get("/api/shifts"),
+      API.get("/api/heat/submissions"),
+      API.get("/api/heat/receipts"),
+      API.get("/api/heat/ledger"),
+      API.get("/api/heat/board"),
+    ]);
+    const rows = ledger.rows || [];
+    main.innerHTML = `
+      <div class="card heat-gate-card">
+        <h2>热值样送检 · 样袋与回执</h2>
+        <p class="muted">晨会切口 peatbriq-02：样袋未回而章先落是事故。本页是主链路起点（页序送检页起手）：
+          先登记送检样袋，回执到齐后台账才判「齐套」，发运页/本页的正式合格章才允许落笔。</p>
+        <div class="grid">
+          <div class="card mini"><div class="stat">${board.submission_count ?? 0}</div><span class="muted">送检样袋</span></div>
+          <div class="card mini"><div class="stat">${board.receipt_count ?? 0}</div><span class="muted">回执到齐</span></div>
+          <div class="card mini"><div class="stat">${board.awaiting_receipt_count ?? 0}</div><span class="muted">待回执</span></div>
+          <div class="card mini"><div class="stat">${board.complete_batch_count ?? 0}</div><span class="muted">台账齐套</span></div>
+          <div class="card mini"><div class="stat">${board.stamped_count ?? 0}</div><span class="muted">已盖合格章</span></div>
+        </div>
+      </div>
+      <div class="grid">
+        <div class="card">
+          <h2>登记送检样袋</h2>
+          <form class="inline" id="form-heat-submit">
+            <label>送检单号<input name="submission_code" required placeholder="SJ-2604-001" /></label>
+            <label>样袋号<input name="bag_code" required placeholder="BAG-需氧-01" /></label>
+            <label>批次机次<select name="shift_id">${shifts.map((s) => `<option value="${s.id}">${s.shift_code}</option>`).join("")}</select></label>
+            <label>备注<input name="note" placeholder="在途/送检" /></label>
+            <button type="submit">登记送检</button>
+          </form>
+          <p class="muted">登记即表示样袋已送出送检；此时尚无回执，批次不可盖章。</p>
+        </div>
+        <div class="card">
+          <h2>登记送检回执</h2>
+          <form class="inline" id="form-heat-receipt">
+            <label>回执号<input name="receipt_code" required placeholder="HS-2604-001" /></label>
+            <label>送检样袋<select name="submission_id">${submissions.map((s) => `<option value="${s.id}">${s.submission_code} · ${s.bag_code || "样袋"}${s.receipt_code ? `（已回执 ${s.receipt_code}）` : "（待回执）"}</option>`).join("")}</select></label>
+            <label>实验室<input name="lab_name" placeholder="热值实验室" /></label>
+            <button type="submit">登记回执</button>
+          </form>
+          <p class="muted">每只样袋一张回执；一个批次的全部样袋回执到齐，台账才判齐套。</p>
+        </div>
+      </div>
+      <div class="card">
+        <h2>批次台账 · 齐套核验（分模块验真）</h2>
+        ${tableFrom(rows, [
+          { key: "shift_code", label: "批次机次" },
+          {
+            key: "batched",
+            label: "结批",
+            fmt: (r) => (r.batched ? "<span class='badge ok'>已结批</span>" : "<span class='badge warn'>未结批</span>"),
+          },
+          {
+            key: "cert_code",
+            label: "正式合格证",
+            fmt: (r) =>
+              r.cert_code
+                ? `${r.cert_code} <span class="badge ${r.grade === "优燃" || r.grade === "合格" ? "ok" : "warn"}">${r.grade || ""}</span>`
+                : "<span class='badge warn'>无合格证</span>",
+          },
+          { key: "submission_count", label: "送检袋" },
+          { key: "receipt_count", label: "回执" },
+          {
+            key: "package_complete",
+            label: "台账齐套",
+            fmt: (r) =>
+              r.package_complete
+                ? "<span class='badge ok'>齐套</span>"
+                : "<span class='badge warn'>未齐套</span>",
+          },
+          {
+            key: "stamp",
+            label: "合格章栏",
+            fmt: (r) =>
+              r.stamp
+                ? `<span class="badge ok">已盖 ${r.stamp.stamp_code}</span>`
+                : "<span class='badge warn'>未盖</span>",
+          },
+          {
+            key: "_stamp_op",
+            label: "盖章",
+            fmt: (r) =>
+              r.stampable
+                ? `<button type="button" class="secondary" data-heat-stamp="${r.shift_id}">盖合格章</button>`
+                : r.stamp
+                  ? "<span class='muted'>章已落</span>"
+                  : `<span class="muted" title="${(r.missing || []).join("；")}">禁盖</span>`,
+          },
+        ])}
+        <p class="muted">齐套口径：机次已结批 ＋ 正式合格热值证（优燃/合格）＋ 送检样袋齐全且回执到齐。
+          任一缺失，正式章栏拒写；未送检批次在发运页同样不会被刷成可盖。</p>
+      </div>
+      <div class="card">
+        <h2>送检样袋 / 回执记录</h2>
+        ${tableFrom(submissions, [
+          { key: "submission_code", label: "送检单号" },
+          { key: "bag_code", label: "样袋号" },
+          { key: "shift_code", label: "批次" },
+          {
+            key: "status",
+            label: "回执状态",
+            fmt: (r) =>
+              r.receipt_code
+                ? `<span class="badge ok">已回执 ${r.receipt_code}</span>`
+                : "<span class='badge warn'>在途 · 待回执</span>",
+          },
+          { key: "lab_name", label: "实验室" },
+          { key: "sent_at", label: "送出时间", fmt: (r) => (r.sent_at || "").replace("T", " ").slice(0, 16) },
+        ])}
+        <h3>回执流水</h3>
+        ${tableFrom(receipts, [
+          { key: "receipt_code", label: "回执号" },
+          { key: "submission_code", label: "送检单" },
+          { key: "shift_code", label: "批次" },
+          { key: "lab_name", label: "实验室" },
+          { key: "received_at", label: "回执时间", fmt: (r) => (r.received_at || "").replace("T", " ").slice(0, 16) },
+          { key: "actor", label: "登记工号" },
+        ])}
+      </div>`;
+
+    document.getElementById("form-heat-submit").onsubmit = async (ev) => {
+      ev.preventDefault();
+      const fd = new FormData(ev.target);
+      try {
+        await API.post("/api/heat/submissions", {
+          submission_code: fd.get("submission_code"),
+          shift_id: parseInt(fd.get("shift_id"), 10),
+          bag_code: fd.get("bag_code") || "",
+          note: fd.get("note") || "",
+        });
+        flash("送检样袋已登记（等待回执）", "ok");
+        renderHeat();
+      } catch (e) {
+        flash(e.message, "err");
+      }
+    };
+    document.getElementById("form-heat-receipt").onsubmit = async (ev) => {
+      ev.preventDefault();
+      const fd = new FormData(ev.target);
+      try {
+        await API.post("/api/heat/receipts", {
+          receipt_code: fd.get("receipt_code"),
+          submission_id: parseInt(fd.get("submission_id"), 10),
+          lab_name: fd.get("lab_name") || "",
+        });
+        flash("送检回执已登记，台账重新核验齐套", "ok");
+        renderHeat();
+      } catch (e) {
+        flash(e.message, "err");
+      }
+    };
+    main.querySelectorAll("[data-heat-stamp]").forEach((btn) => {
+      btn.onclick = async () => {
+        const shiftId = parseInt(btn.getAttribute("data-heat-stamp"), 10);
+        const stampCode = `ST-HEAT-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+        btn.disabled = true;
+        try {
+          await API.post("/api/ship/stamps", { stamp_code: stampCode, shift_id: shiftId });
+          flash("发运合格章已落库（路径一 · 回执核验共事务）", "ok");
+          renderHeat();
+        } catch (e) {
+          btn.disabled = false;
+          flash(e.message, "err");
+        }
+      };
+    });
+  }
+
   function bindNav() {
     /* 顶栏由 vue-shell.js 托管 */
   }
 
   const routes = {
     home: renderHome,
+    heat: renderHeat,
     cut: renderCut,
     dry: renderDry,
     press: renderPress,

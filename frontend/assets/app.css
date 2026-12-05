@@ -247,3 +247,46 @@ button:disabled {
 .chain span:last-child::after {
   content: "";
 }
+
+/* pb_f02 热值送检闸门面板 */
+.card.mini {
+  padding: 0.7rem 0.9rem;
+  text-align: center;
+}
+
+.card.mini .stat {
+  font-size: 1.35rem;
+}
+
+.heat-gate-card {
+  border-top: 4px solid var(--moss-green);
+}
+
+.heat-stamp-card {
+  border-top: 4px solid var(--peat-brown);
+}
+
+.btn-link {
+  display: inline-block;
+  margin-top: 0.5rem;
+  color: var(--peat-brown);
+  font-weight: 600;
+  text-decoration: none;
+  border-bottom: 1px dashed var(--moss-green);
+}
+
+.btn-link:hover {
+  color: var(--moss-green);
+}
+
+table.data button {
+  padding: 0.3rem 0.7rem;
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+
+table.data h3 {
+  margin: 1rem 0 0.4rem;
+  font-size: 0.95rem;
+  color: var(--peat-brown);
+}
